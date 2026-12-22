@@ -56,3 +56,5 @@ export const FEED_CACHE_TTL_MS = 60_000
 
 export const HIVEAUTH_HOST = 'wss://hive-auth.arcange.eu'
 export const IMAGE_PROXY = 'https://images.hive.blog'
+/** Used only by the Photos safety check, when IMAGE_PROXY sends a copy the browser won't let us read. */
+export const IMAGE_PROXY_FALLBACK = 'https://images.ecency.com'

@@ -74,6 +74,7 @@ The rest of the app does not load it.
 | `src/lib/photo-filters.ts` | The rules (hosts, bots, reputation, AI thresholds). Tested in `photo-filters.spec.ts` (`npm test`). |
 | `src/lib/photos.ts` | Merges snap containers and photo tags into one newest-first feed. |
 | `src/lib/safety.ts` | Loads the model on demand and scans images (fails closed). |
+| `src/lib/readable-copy.ts` | Gets a copy the check can read; retries through images.ecency.com when images.hive.blog sends one without CORS headers. |
 | `src/lib/upload.ts`, `src/auth/keychain.ts` | Resize/strip metadata, Keychain signing, upload to images.hive.blog. |
 | `src/pages/Photos.tsx`, `src/pages/Compose.tsx` | The feed and the composer (shared with text-only snaps). |
 

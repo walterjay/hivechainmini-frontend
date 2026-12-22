@@ -1,0 +1,7 @@
+# Reflection AI's model-training crawler: https://reflection.ai/bot
+User-agent: Reflectionbot
+Disallow: /
+
+# Everyone else, including Google and Apple, is welcome.
+User-agent: *
+Allow: /

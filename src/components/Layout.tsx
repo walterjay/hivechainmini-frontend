@@ -91,7 +91,7 @@ const TABS: Tab[] = [
   { to: '/posts', label: 'Posts', icon: '📰', match: (p) => /^\/(?:posts|following|communities|welcome|c\/)/.test(p) },
 ]
 
-/** Photos is heavy (safety model), so fetch it early when the user heads for its tab. */
+/** Photos is heavy (~2.8 MB with the safety model), so fetch it only when the user heads for its tab. */
 function preloadPhotos() {
   import('../pages/Photos')
   import('../lib/safety').then((m) => m.loadSafetyModel().catch(() => {}))
@@ -129,13 +129,6 @@ export default function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
-  // Get Photos ready in the background after the first screen settles, unless data is precious.
-  useEffect(() => {
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
-    if (conn?.saveData || /2g|3g/.test(conn?.effectiveType ?? '')) return
-    const t = window.setTimeout(preloadPhotos, 4000)
-    return () => clearTimeout(t)
-  }, [])
   return (
     <div className="min-h-dvh pb-20 sm:pb-0">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 dark:focus:bg-zinc-900">

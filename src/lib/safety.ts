@@ -1,11 +1,12 @@
 import type { NSFWJS } from 'nsfwjs/core'
-import { IMAGE_PROXY } from '../config'
+import { IMAGE_PROXY, IMAGE_PROXY_FALLBACK } from '../config'
 import { looksUnsafe, type SafetyScores } from './photo-filters'
+import { ImageTimeout, readableCopy } from './readable-copy'
 
 // On-device image safety check (NSFWJS, MobileNetV2, ~3.5 MB, loaded only
 // when Photos opens). Pictures never leave the browser for this: the model
-// runs locally on a small copy fetched through the Hive image proxy, which
-// sends CORS headers so the pixels can be read.
+// runs locally on a small copy fetched through an image proxy that sends CORS
+// headers, so the pixels can be read (see readable-copy.ts).
 
 let modelPromise: Promise<NSFWJS> | null = null
 
@@ -64,14 +65,14 @@ async function limited<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function checkUrl(model: NSFWJS, url: string): Promise<boolean> {
+async function loadImage(src: string, readable: boolean): Promise<HTMLImageElement> {
   const img = new Image()
-  img.crossOrigin = 'anonymous'
+  if (readable) img.crossOrigin = 'anonymous'
   img.referrerPolicy = 'no-referrer'
   // The load event, not img.decode(): decode() never settles while the page isn't being rendered.
   // The timeout stops a stalled download from holding up the whole queue.
   await new Promise<void>((resolve, reject) => {
-    const timer = window.setTimeout(() => reject(new Error('Image timed out')), IMAGE_TIMEOUT_MS)
+    const timer = window.setTimeout(() => reject(new ImageTimeout('Image timed out')), IMAGE_TIMEOUT_MS)
     img.onload = () => {
       clearTimeout(timer)
       resolve()
@@ -80,8 +81,13 @@ async function checkUrl(model: NSFWJS, url: string): Promise<boolean> {
       clearTimeout(timer)
       reject(new Error('Image failed to load'))
     }
-    img.src = `${IMAGE_PROXY}/320x0/${url}`
+    img.src = src
   })
+  return img
+}
+
+async function checkUrl(model: NSFWJS, url: string): Promise<boolean> {
+  const img = await readableCopy(url, IMAGE_PROXY, IMAGE_PROXY_FALLBACK, loadImage)
   return !looksUnsafe(await scores(model, img))
 }
 

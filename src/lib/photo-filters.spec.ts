@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Post } from './hive.ts'
-import { findImages, looksUnsafe, MAX_IMAGES, noiseReason, photoImages, rejectReason } from './photo-filters.ts'
+import { findImages, looksUnsafe, MAX_IMAGES, noiseReason, photoImages, rejectReason, stripPromo } from './photo-filters.ts'
 
 const PEAKD = 'https://files.peakd.com/file/peakd-hive/alice/AbC123/sunset.jpg'
 const HIVEIMG = 'https://images.hive.blog/DQmSaZTMYzpUFp9TGbxF7xxQWvNL9ofzQKaTw2A35VMRZnj/compose-1.jpg'
@@ -99,4 +99,32 @@ test('Snaps noise: game updates, word games and low reputation; plain text snaps
   assert.equal(noiseReason(snap({ body: 'Loving #photography today', json_metadata: { app: 'peakd' } })), null)
   assert.equal(noiseReason(snap({ author_reputation: 12 })), 'low-reputation')
   assert.equal(noiseReason(snap({ body: 'Watch till end! ▶ https://3speak.tv/watch?v=a/b' })), 'video')
+})
+
+test('automated accounts and bridges are noise even when they use a normal app', () => {
+  assert.equal(noiseReason(snap({ author: 'nearstats', json_metadata: { app: 'leothreads/0.3' } })), 'bot')
+  assert.equal(noiseReason(snap({ json_metadata: { app: 'pizzabot' } })), 'bot')
+  assert.equal(noiseReason(snap({ json_metadata: { app: 'hostr-snaps' } })), 'bot')
+  assert.equal(noiseReason(snap({ body: '/rafiki spin' })), 'bot')
+  assert.equal(noiseReason(snap({ body: 'RT @someone\n\n![Image](https://images.hive.blog/x.jpg)' })), 'repost')
+})
+
+test('advent promo: untouched or near-empty is dropped, a real answer is kept without the boilerplate', () => {
+  const lead = '#ecencyadvent I opened door 13 of the Ecency Advent Calendar 🎄'
+  const link = 'https://ecency.com/advent'
+  assert.equal(noiseReason(snap({ body: `${lead}\n\n${link}` })), 'promo')
+  assert.equal(noiseReason(snap({ body: `${lead}\n\nDESK\n\n${link}` })), 'promo')
+  const answer = 'It is customary here to repay debts before the New Year.'
+  assert.equal(noiseReason(snap({ body: `${lead}\n\n${answer}\n\n${link}` })), null)
+  assert.equal(stripPromo(`${lead}\n\n${answer}\n\n${link}`), answer)
+  assert.equal(stripPromo('  Plain snap '), '  Plain snap ')
+})
+
+test('snaps with nothing to read or see are dropped; short, emoji and image-only ones stay', () => {
+  const plain = { json_metadata: { app: 'peakd' } }
+  assert.equal(noiseReason(snap({ ...plain, body: 'https://x.com/NFL/status/1' })), 'empty')
+  assert.equal(noiseReason(snap({ ...plain, body: '$LEO $HIVE $HBD' })), 'empty')
+  assert.equal(noiseReason(snap({ ...plain, body: '@bob #hive https://hive.blog/@bob/x' })), 'empty')
+  for (const body of ['Good morning', '😂', 'おはよう', '![](https://media.giphy.com/a.gif)', PEAKD]) assert.equal(noiseReason(snap({ ...plain, body })), null, body)
+  assert.equal(noiseReason(snap({ body: '', json_metadata: { app: 'peakd', image: [PEAKD] } })), null)
 })

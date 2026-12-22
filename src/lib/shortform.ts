@@ -1,5 +1,6 @@
 import { getAccountPosts, getDiscussion, isNsfw, postKey, visible, type Post } from './hive'
-import { noiseReason } from './photo-filters'
+import { limitRepeats } from './feed-cleanup'
+import { noiseReason, stripPromo } from './photo-filters'
 
 export interface ShortFormSource {
   key: string
@@ -60,8 +61,12 @@ async function containerReplies(
   return root.replies
     .map((k) => all[k])
     .filter((p): p is Post => !!p && visible(p) && (showNsfw || !isNsfw(p)) && !noiseReason(p))
-    .map((p) => ({ ...p, source: source.key }))
+    .map((p) => ({ ...p, body: stripPromo(p.body), source: source.key }))
 }
+
+/** Most snaps one account can have in each view, so a few heavy posters don't crowd everyone else out. */
+const NEW_PER_AUTHOR = 3
+const ON_FIRE_PER_AUTHOR = 2
 
 /** Merges each source's current container into one feed, newest first. A broken/renamed source just contributes nothing. */
 export async function getShortFormFeed(observer: string, showNsfw: boolean): Promise<ShortFormItem[]> {
@@ -75,7 +80,10 @@ export async function getShortFormFeed(observer: string, showNsfw: boolean): Pro
       }
     }),
   )
-  return lists.flat().sort((a, b) => (a.created < b.created ? 1 : -1))
+  return limitRepeats(
+    lists.flat().sort((a, b) => (a.created < b.created ? 1 : -1)),
+    NEW_PER_AUTHOR,
+  )
 }
 
 const ON_FIRE_MAX_CONTAINERS = 8
@@ -120,5 +128,9 @@ export async function getOnFireFeed(observer: string, showNsfw: boolean, days = 
       }
     }),
   )
-  return lists.flat().sort((a, b) => b.children - a.children)
+  const talkedAbout = lists.flat().filter((p) => p.children > 0)
+  return limitRepeats(
+    talkedAbout.sort((a, b) => b.children - a.children),
+    ON_FIRE_PER_AUTHOR,
+  )
 }

@@ -29,8 +29,29 @@ const TRUSTED_HOST = /^https:\/\/(?:files\.peakd\.com|images\.hive\.blog\/(?:DQm
 const NOT_A_PHOTO = /\.gif(?:[?#]|$)|giphy\.com|tenor\.com|klipy\.com|3speak\.|youtube\.com|youtu\.be|ytimg\.com/i
 const VIDEO_IN_BODY = /3speak\.tv\/(?:watch|embed)|play\.3speak\.tv|youtube\.com\/(?:watch|embed|shorts)|youtu\.be\/|\.mp4\b/i
 
-/** Games and auto-posters that fill snaps with screenshots and status cards. */
-const BOT_APPS = /^(?:hivegrove|mydempire|zingit|scrobblelife|slothbuzz|hivesuite|terracore|actifit|hiveword)\b/i
+/** Games, auto-posters and cross-posting bridges that fill snaps with screenshots, status cards and copies. */
+const BOT_APPS =
+  /^(?:hivegrove|mydempire|zingit|scrobblelife|slothbuzz|hivesuite|terracore|actifit|hiveword|pizzabot|commentrewarder|tasalo|hostr)\b/i
+
+/**
+ * Accounts that only publish machine-written updates (prices, whale alerts,
+ * lottery draws, tip receipts) through an app people also use, so the app name
+ * can't catch them. Checked 2026-12-22. Only add accounts that are clearly
+ * automated; people who just post a lot are handled by the per-author limit in
+ * feed-cleanup.ts.
+ */
+const BOT_ACCOUNTS = new Set([
+  'pizzabot',
+  'commentrewarder',
+  'tasalo',
+  'askrafiki',
+  'nearstats',
+  'zecstats',
+  'ttsla.yield',
+  'ace.yield',
+  'surge.yield',
+  'lstr.voter',
+])
 const BOT_TAGS = new Set([
   'hivegrove',
   'mydempire',
@@ -86,20 +107,50 @@ function tagsOf(p: Post): string[] {
   return [...meta, ...inText].map((x) => x.toLowerCase())
 }
 
-export type NoiseReason = 'low-reputation' | 'bot' | 'video'
+/** Text an app writes for the user when they share a seasonal event; anything they add themselves is kept. */
+const PROMO_TEXT = [/#ecencyadvent\s+I opened door \d+ of the Ecency Advent Calendar\s*🎄?/gi, /https:\/\/ecency\.com\/advent\S*/gi]
+/** Fewer characters than this left after removing the promo text isn't worth a card ("DESK", "3k HP"). */
+const MIN_OWN_WORDS = 30
+
+/** A snap's text without app-written promo lines. Unchanged if there are none. */
+export function stripPromo(body: string): string {
+  const out = PROMO_TEXT.reduce((s, re) => s.replace(re, ''), body)
+  return out === body ? body : out.trim()
+}
+
+const HAS_IMAGE = /!\[|<img\b|\.(?:png|jpe?g|gif|webp)\b/i
+
+/** Nothing to read or look at: only links, @mentions, #tags or $tickers. */
+function isEmpty(p: Post): boolean {
+  const body = p.body ?? ''
+  const meta = p.json_metadata?.image
+  if (HAS_IMAGE.test(body) || (Array.isArray(meta) && meta.length > 0)) return false
+  const words = body.replace(/<[^>]*>|https?:\/\/\S+|(?:^|\s)[@#$][\w.-]+/g, ' ')
+  return !/[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(words)
+}
+
+export type NoiseReason = 'low-reputation' | 'bot' | 'video' | 'promo' | 'repost' | 'empty'
 export type RejectReason = NoiseReason | 'no-photo'
 
 /**
  * Why a short post is noise rather than something a person wrote for
- * people: flagged accounts, game and auto-poster updates, and video promos
- * (which the app can't play). Used by both Snaps and Photos.
+ * people: flagged accounts, game and auto-poster updates, video promos
+ * (which the app can't play), untouched event promos, copied tweets and posts
+ * with no content. Used by both Snaps and Photos.
  */
 export function noiseReason(p: Post): NoiseReason | null {
   if ((p.author_reputation ?? 0) < MIN_REPUTATION) return 'low-reputation'
   const app = p.json_metadata?.app
+  if (BOT_ACCOUNTS.has(p.author)) return 'bot'
   if (typeof app === 'string' && BOT_APPS.test(app)) return 'bot'
   if (tagsOf(p).some((t) => BOT_TAGS.has(t))) return 'bot'
-  if (VIDEO_IN_BODY.test(p.body ?? '')) return 'video'
+  const body = p.body ?? ''
+  if (VIDEO_IN_BODY.test(body)) return 'video'
+  if (/^\s*\/[a-z]+\b/i.test(body)) return 'bot' // a command typed to a bot, e.g. "/rafiki spin"
+  if (/^\s*RT @\w/.test(body)) return 'repost'
+  const own = stripPromo(body)
+  if (own !== body && own.length < MIN_OWN_WORDS) return 'promo'
+  if (isEmpty(p)) return 'empty'
   return null
 }
 
